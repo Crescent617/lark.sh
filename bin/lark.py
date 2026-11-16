@@ -526,6 +526,20 @@ def ensure_doc_title(body):
     return f"<title>{html_lib.escape(html_lib.unescape(title))}</title>" + body
 
 
+def fix_pre_blocks(body):
+    """裸 <pre>（未包 <code>）自动包一层 <code>。
+
+    lark-cli 只对 <pre><code> 结构保留换行；裸 <pre> 的源码换行会被
+    HTML 解析 normalize 成空白，代码块挤成一行（2026-11-16 实证）。
+    """
+    def repl(m):
+        attrs, inner = m.group(1), m.group(2)
+        if "<code" in inner:
+            return m.group(0)
+        return f"<pre{attrs}><code>{inner}</code></pre>"
+    return re.sub(r"<pre([^>]*)>(.*?)</pre>", repl, body, flags=re.S | re.I)
+
+
 def auto_subscribe(tok, file_type, out):
     """建完自动订阅（评论/更新通知回流 bot）；订阅失败不拖垮建单。"""
     if not tok:
@@ -558,7 +572,7 @@ def doc_main(argv):
         p = argparse.ArgumentParser(prog="lark doc create")
         p.add_argument("content", nargs="?")
         a, ex = p.parse_known_args(rest)
-        body = ensure_doc_title(load_text(need(a.content, "内容（html、@file 或 -）")))
+        body = fix_pre_blocks(ensure_doc_title(load_text(need(a.content, "内容（html、@file 或 -）"))))
         r = subprocess.run(["lark-cli", "docs", "+create", "--content", body, *A(), *ex],
                            stdout=subprocess.PIPE, text=True)
         print(r.stdout.rstrip("\n"))
@@ -573,13 +587,13 @@ def doc_main(argv):
         auto_subscribe(tok, "docx", r.stdout)
     elif sub == "append":
         doc = need(rest[0] if rest else None, "doc")
-        body = load_text(need(rest[1] if len(rest) > 1 else None, "内容（html、@file 或 -）"))
+        body = fix_pre_blocks(load_text(need(rest[1] if len(rest) > 1 else None, "内容（html、@file 或 -）")))
         exec_cli("docs", "+update", "--doc", doc, "--command", "append",
                  "--content", body, *A(), *rest[2:])
     elif sub == "replace":
         doc = need(rest[0] if rest else None, "doc")
         block = need(rest[1] if len(rest) > 1 else None, "block_id")
-        body = load_text(need(rest[2] if len(rest) > 2 else None, "内容（html、@file 或 -）"))
+        body = fix_pre_blocks(load_text(need(rest[2] if len(rest) > 2 else None, "内容（html、@file 或 -）")))
         exec_cli("docs", "+update", "--doc", doc, "--command", "block_replace",
                  "--block-id", block, "--content", body, *A(), *rest[3:])
     else:
